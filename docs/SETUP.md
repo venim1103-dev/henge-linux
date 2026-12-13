@@ -6,7 +6,7 @@ This guide walks through installing **`HengeLinux` `v0.4.2`** on a non-jailbroke
 
 ## Video Walkthrough
 
-https://github.com/user-attachments/assets/d7b148ab-b43c-4b13-8554-91c6a5525954
+https://github.com/user-attachments/assets/f43fef95-46a3-4820-9e91-297a34cd32b6
 
 ---
 

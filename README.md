@@ -27,7 +27,7 @@
 
 Watch the full setup walkthrough on iPhone (sideloading via SideStore, enabling JIT with StikDebug, downloading EDK2 firmware + Ubuntu 24.04 LTS, running one-tap `Setup` + `henge-install-desktop`, and booting into LXQt):
 
-https://github.com/user-attachments/assets/d7b148ab-b43c-4b13-8554-91c6a5525954
+https://github.com/user-attachments/assets/f43fef95-46a3-4820-9e91-297a34cd32b6
 
 ---
 
