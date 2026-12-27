@@ -971,18 +971,22 @@ printf '[henge-desktop] Desktop installed (%s)! Reboot now with: %s reboot\n' "$
 EOF
 chmod 0755 "$BIN_DIR/henge-install-desktop"
 
-# 10. Install boot-time 3-state GPU auto-detector (VirGL 3D renderD128 vs 2D KMS card0 vs 2D GOP fb0)
-cat <<'EOF' > "$SBIN_DIR/henge-xorg-autodetect"
+# 10. Install boot-time 3-state GPU auto-detector (VirGL/Hybrid 3D vs Venus-only/2D KMS vs 2D GOP fb0)
+cat <<EOF > "$SBIN_DIR/henge-xorg-autodetect"
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
+CONFIGURED_AGENT="${BIN_DIR}/henge-guest-agent"
+EOF
+cat <<'EOF' >> "$SBIN_DIR/henge-xorg-autodetect"
 # Synchronize Xorg and wlroots (labwc/sway) renderer config with live VirtIO-GPU state:
-#   1. /dev/dri/renderD128 present -> VirGL 3D (modesetting Glamor + WLR_RENDERER=gles2)
-#   2. /dev/dri/card0 only         -> Enhanced 2D KMS (modesetting AccelMethod=none + WLR_RENDERER=pixman)
-#   3. /dev/fb0 only               -> 2D UEFI GOP (10-fbdev.conf + CanGraphical=yes udev rule)
+#   1. VirtIO-GPU render node with VirGL capsets -> VirGL/Hybrid 3D (modesetting Glamor + WLR_RENDERER=gles2)
+#   2. /dev/dri/card* (2D KMS or Venus-only)     -> Software 2D KMS (modesetting AccelMethod=none + WLR_RENDERER=pixman)
+#   3. /dev/fb0 only                             -> 2D UEFI GOP (10-fbdev.conf + CanGraphical=yes udev rule)
 set -eu
 
 mkdir -p /etc/profile.d
 VIRTIO_CARD=""
+VIRTIO_SYSDIR=""
 for d in /sys/class/drm/card[0-9]*; do
     [ -d "$d" ] || continue
     case "$d" in
@@ -993,6 +997,7 @@ for d in /sys/class/drm/card[0-9]*; do
         drv="$(basename "$(readlink -f "$d/device/driver" 2>/dev/null || true)")"
         if [ "$drv" = "virtio_gpu" ] || [ "$drv" = "virtio-pci" ]; then
             VIRTIO_CARD="/dev/dri/$card_name"
+            VIRTIO_SYSDIR="$d"
             break
         fi
     fi
@@ -1002,11 +1007,29 @@ for d in /sys/class/drm/card[0-9]*; do
             devid="$(cat "$vdir/device" 2>/dev/null || true)"
             if [ "$ven" = "0x1af4" ] && [ "$devid" = "0x1050" ]; then
                 VIRTIO_CARD="/dev/dri/$card_name"
+                VIRTIO_SYSDIR="$d"
                 break 2
             fi
         fi
     done
 done
+
+VIRTIO_RENDER=""
+if [ -n "$VIRTIO_SYSDIR" ]; then
+    if [ -d "$VIRTIO_SYSDIR/device/drm" ]; then
+        for rd in "$VIRTIO_SYSDIR/device/drm"/renderD[0-9]*; do
+            if [ -d "$rd" ]; then
+                rname="$(basename "$rd")"
+                if [ -e "/dev/dri/$rname" ]; then
+                    VIRTIO_RENDER="/dev/dri/$rname"
+                    break
+                fi
+            fi
+        done
+    fi
+elif [ -e /dev/dri/renderD128 ]; then
+    VIRTIO_RENDER="/dev/dri/renderD128"
+fi
 
 write_wlr_env() {
     wlr_ren="$1"
@@ -1034,7 +1057,27 @@ EEOF
     fi
 }
 
-if [ -e /dev/dri/renderD128 ]; then
+HAS_VIRGL=0
+if [ -n "$VIRTIO_RENDER" ] && [ -e "$VIRTIO_RENDER" ]; then
+    AGENT_BIN=""
+    if [ -n "${CONFIGURED_AGENT:-}" ] && [ -x "$CONFIGURED_AGENT" ]; then
+        AGENT_BIN="$CONFIGURED_AGENT"
+    elif [ -x /usr/local/bin/henge-guest-agent ]; then
+        AGENT_BIN="/usr/local/bin/henge-guest-agent"
+    elif command -v henge-guest-agent >/dev/null 2>&1; then
+        AGENT_BIN="$(command -v henge-guest-agent)"
+    fi
+
+    if [ -n "$AGENT_BIN" ]; then
+        if "$AGENT_BIN" has-virgl "$VIRTIO_RENDER" >/dev/null 2>&1; then
+            HAS_VIRGL=1
+        fi
+    else
+        HAS_VIRGL=1
+    fi
+fi
+
+if [ "$HAS_VIRGL" -eq 1 ]; then
     write_wlr_env "gles2" "$VIRTIO_CARD"
     if [ -d /etc/X11 ]; then
         mkdir -p /etc/X11/xorg.conf.d
