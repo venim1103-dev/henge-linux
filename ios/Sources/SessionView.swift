@@ -1577,6 +1577,16 @@ final class MetalDisplaySurfaceView: UIView, @MainActor UIEditMenuInteractionDel
         return super.resignFirstResponder()
     }
 
+    func prepareForTeardown() {
+        pendingGuestResizeWorkItem?.cancel()
+        pendingGuestResizeWorkItem = nil
+        pendingKeystrokes.removeAll()
+        isDrainingKeystrokes = false
+        onFocusChanged = nil
+        onCharacterTyped = nil
+        onPointerMoved = nil
+    }
+
     deinit {
         pendingKeystrokes.removeAll()
     }
@@ -2106,8 +2116,9 @@ struct MetalFramebufferRepresentable: UIViewRepresentable {
         view.isActiveDisplayTab = isActiveDisplayTab
         view.suppressSoftwareKeyboard = suppressSoftwareKeyboard
         view.allowGuestResize = allowGuestResize
-        view.onFocusChanged = { isFocused in
-            DispatchQueue.main.async {
+        view.onFocusChanged = { [weak view] isFocused in
+            DispatchQueue.main.async { [weak view] in
+                guard let view else { return }
                 if !isFocused && focusKeyboard {
                     focusKeyboard = false
                 } else if isFocused && !view.suppressSoftwareKeyboard && !focusKeyboard {
@@ -2134,8 +2145,8 @@ struct MetalFramebufferRepresentable: UIViewRepresentable {
         uiView.suppressSoftwareKeyboard = suppressSoftwareKeyboard
         if context.coordinator.lastLayoutTrigger != layoutTrigger {
             context.coordinator.lastLayoutTrigger = layoutTrigger
-            DispatchQueue.main.async {
-                uiView.setNeedsLayout()
+            DispatchQueue.main.async { [weak uiView] in
+                uiView?.setNeedsLayout()
             }
         }
         if let pasteID = pendingPasteID,
@@ -2152,6 +2163,7 @@ struct MetalFramebufferRepresentable: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: MetalDisplaySurfaceView, coordinator: Coordinator) {
+        uiView.prepareForTeardown()
         ExternalDisplayManager.shared.unregisterLocalDisplayLayer(uiView.metalLayer)
     }
 }
